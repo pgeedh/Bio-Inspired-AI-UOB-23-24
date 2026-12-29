@@ -210,4 +210,4 @@ This repository is for learning and reference. Do not submit any of it as your o
 
 ## Licence
 
-[MIT](LICENSE) for the code. The pitch deck, its third-party images and the University of Bristol name and logo are not covered.
+[MIT](LICENSE). The pitch deck, its third-party images and the University of Bristol name and logo are not covered.

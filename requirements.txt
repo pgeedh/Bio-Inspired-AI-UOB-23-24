@@ -1,4 +1,0 @@
-cadquery==2.5.2
-mujoco==3.3.7
-numpy
-pillow
