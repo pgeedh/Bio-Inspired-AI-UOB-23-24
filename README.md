@@ -10,17 +10,17 @@
 ![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Subsea Inspection](https://img.shields.io/badge/Subsea_Inspection-0F766E?style=for-the-badge)
 
-**A six-legged robot that walks subsea pipelines, looking for damage before it becomes a leak.**
+**Krabby is a crab-inspired robot that walks subsea pipelines, looking for damage before it becomes a leak.**
 
-<img src="media/krabby.gif" width="100%" alt="Simulated six-legged crab robot walking along a subsea pipeline"/>
+<img src="media/original/pipeline.png" width="100%" alt="Krabby walking along a subsea pipeline"/>
 
-[Why it matters](#why-it-matters) · [The design](#the-design) · [Nord Stream](#nord-stream) · [Europe 2030](#europe-2030) · [Simulation](#simulation) · [Swarm](#future-scope-a-krabby-swarm)
+[Why it matters](#why-it-matters) · [The design](#the-design) · [How a mission works](#how-a-mission-works) · [Nord Stream](#nord-stream) · [Europe 2030](#europe-2030) · [Swarm](#future-scope-a-krabby-swarm)
 
-[Pitch deck](Investor%20Pitch%20Deck/Brac-%20pitch.pdf) · [Video](https://youtu.be/HNwetTt7qYg) · [Mechanical design](docs/DESIGN.md) · [CAD](cad/step/) · [Code](sim/krabby.py)
+[Pitch deck](Investor%20Pitch%20Deck/Brac-%20pitch.pdf) · [Video](https://youtu.be/HNwetTt7qYg)
 
 </div>
 
-> A student concept from BRAC (Biomimetic Remote Aquatic Company) Robotics, developed further in simulation. Not yet built or sea-trialled.
+> A student concept from BRAC (Biomimetic Remote Aquatic Company) Robotics. Not yet built or sea-trialled.
 
 ## Why it matters
 
@@ -28,24 +28,77 @@ Europe's gas pipelines cross busy, rough seas. Much of the damage that threatens
 
 ## The design
 
-![Krabby, studio render](media/krabby_studio.png)
-
 A crab is low, wide and hard to knock over. Krabby borrows that shape to hold on to a curved pipe in a current.
 
-| From the crab | On Krabby | What it does |
+<table>
+  <tr>
+    <td width="50%"><img src="media/original/iso.png" width="100%" alt="CAD view of Krabby from above"/></td>
+    <td width="50%"><img src="media/original/front.png" width="100%" alt="CAD view of Krabby from the front"/></td>
+  </tr>
+</table>
+
+### Legs and grippers
+
+<table>
+  <tr>
+    <td width="62%"><img src="media/original/side.png" width="100%" alt="Side view showing six legs and two thrusters"/></td>
+    <td width="38%"><img src="media/original/gripper.png" width="100%" alt="Close-up of the ridged rounded foot gripper"/></td>
+  </tr>
+</table>
+
+Six legs straddle the pipe. Each foot has a rounded gripper that sits against pipes of different sizes, with concentric ridges to reduce slipping.
+
+### Arms
+
+<table>
+  <tr>
+    <td width="55%"><img src="media/original/side_arms.png" width="100%" alt="Side view showing the front arm"/></td>
+    <td width="45%"><img src="media/original/arms.png" width="100%" alt="The two front claws"/></td>
+  </tr>
+</table>
+
+Two front claws on rotating joints work on the pipe, with adjustable grip so it is held without damage.
+
+### Thrusters
+
+<p align="center"><img src="media/original/thrusters.png" width="55%" alt="Two pan-tilt thrusters"/></p>
+
+Two pan-tilt thrusters steady the robot in a current and help it get back onto the pipe.
+
+### Sensors
+
+| Sensor | What it looks for |
+| --- | --- |
+| 3D depth camera | Shape and surface damage |
+| Ultrasonic sensors | Wall thinning from corrosion |
+| Acoustic emission sensors | Sounds from growing cracks |
+| Cathodic protection probes | Whether corrosion protection is working |
+| Electrochemical sensors | Changes in water chemistry |
+
+### Pitch targets
+
+| Weight | Battery | Endurance |
 | --- | --- | --- |
-| Carapace | Free-flooding shell over buoyancy foam | Protects the body and keeps the robot upright in water |
-| Walking legs | Six legs, three joints each | Straddle the pipe and walk in an alternating tripod gait |
-| Claws | Two ridged pincers | Gripping and handling |
-| Eye stalks | Two cameras | See ahead |
-| Swimming legs | Two pan-tilt thrusters | Hold position and help it back onto the pipe |
-| Belly | Ultrasonic array, corrosion protection probe, camera and lights | Check wall thickness, protection and surface condition |
+| 20-25 kg | 1,000 Wh lithium-ion | up to 10 hours |
 
-Inside are two pressure cylinders, one for the battery and one for the computer. An acoustic modem handles communication, since radio barely travels through seawater.
+These are targets from the pitch, not measurements.
 
-![Exploded view](media/exploded.png)
+## How a mission works
 
-More on buoyancy, sealing, materials and loads: [mechanical design](docs/DESIGN.md).
+<table>
+  <tr>
+    <td width="33%"><img src="media/original/stage1.png" width="100%" alt="Stage 1: deployment"/></td>
+    <td width="33%"><img src="media/original/stage2.png" width="100%" alt="Stage 2: surveillance and detection"/></td>
+    <td width="33%"><img src="media/original/stage3.png" width="100%" alt="Stage 3: data transfer"/></td>
+  </tr>
+  <tr>
+    <td align="center"><b>1. Deploy</b><br/>from a small boat</td>
+    <td align="center"><b>2. Inspect</b><br/>walking the pipeline</td>
+    <td align="center"><b>3. Report</b><br/>through relay nodes and a buoy</td>
+  </tr>
+</table>
+
+A fourth stage uses deep learning to pick out corrosion in the collected data.
 
 ## Nord Stream
 
@@ -108,28 +161,6 @@ Check the current edition and national adoption before relying on any of these.
 
 </details>
 
-## Simulation
-
-![Krabby on a subsea pipeline](media/krabby.png)
-
-MuJoCo simulates gravity, buoyancy, approximate water drag, friction and a current across the pipe.
-
-| Result | Value |
-| --- | --- |
-| Mass | 48.5 kg (the deck targeted 20-25 kg) |
-| Weight in seawater | 70 N |
-| Walking speed | about 0.11 m/s (the deck assumed 0.9 m/s) |
-| Cross-current it holds with thrusters | 0.5 m/s; it comes off at 0.75 m/s |
-| Without thrusters | holds only in still water |
-
-```bash
-pip install -r requirements.txt
-python cad/krabby_cad.py   # STEP files
-python sim/krabby.py       # simulation and renders
-```
-
-These are model results, not measurements. The design is not yet watertight or proven: see [known gaps](docs/DESIGN.md#would-it-survive-underwater).
-
 ## Future scope: a Krabby swarm
 
 The deck proposes several units per pipeline. None of the following is implemented yet.
@@ -162,19 +193,6 @@ A first milestone would be a 2D pipeline simulator comparing fixed segments with
 
 Further reading: Cortés et al., *Coverage control for mobile sensing networks* (2004); Choi, Brunet and How, *Consensus-based decentralized auctions for robust task allocation* (2009); Olfati-Saber, Fax and Murray, *Consensus and cooperation in networked multi-agent systems* (2007).
 
-<details>
-<summary><b>Original presentation slides</b></summary>
-<br/>
-
-<img width="49%" alt="Screenshot 2024-06-25 at 7 33 44 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/4a92fcc9-e7e7-4e82-bd92-003bb38dc1d4">
-<img width="49%" alt="Screenshot 2024-06-25 at 7 33 47 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/3c46a762-4879-47f2-bed3-3a9ed18350a3">
-<img width="49%" alt="Screenshot 2024-06-25 at 7 33 49 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/6f20d7e3-826a-4671-a11c-ed6386cd2c11">
-<img width="49%" alt="Screenshot 2024-06-25 at 7 34 01 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/40257a6a-fb72-4990-bbb6-a72b80be6406">
-
-The deck's cost, energy, speed, weight and revenue figures are predictions.
-
-</details>
-
 ## About me
 
 I'm **Pruthvi Geedh**, a robotics and physical AI engineer in London. I studied MSc Robotics at the University of Bristol, lead solutions engineering at Neuracore and founded ARTHÉ, an open-source robotics community. I work on VLA models, world models, imitation learning, perception, SLAM and navigation.
@@ -194,4 +212,4 @@ This repository is for learning and reference. Do not submit any of it as your o
 
 ## Licence
 
-[MIT](LICENSE) for the simulation code and renders. The pitch deck, its third-party images and the University of Bristol name and logo are not covered.
+[MIT](LICENSE) for the code. The pitch deck, its third-party images and the University of Bristol name and logo are not covered.
