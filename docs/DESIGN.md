@@ -4,6 +4,24 @@ A concept design, worked through in 2026 from the pitch deck. Nothing has been b
 
 ![Exploded view](../media/exploded.png)
 
+## Would it survive underwater?
+
+**Not as modelled.** It shows a layout, not a build-ready machine. The known gaps:
+
+| Gap | What would happen |
+| --- | --- |
+| Joint actuators are solid envelopes: no motor, shaft, seal or oil volume is designed | No basis to say the joints stay dry |
+| Cables reach only the yaw actuators; hip and knee wiring is missing | 12 of the 18 joints have no power or signal path |
+| Penetrators are solid bosses with no bore, connector or seal | Likely leak point on every hull |
+| O-ring grooves are not sized to a seal standard | Seals may extrude or fail to seat |
+| Cameras, lamps and acoustic modem have no pressure window or rated housing | They would flood |
+| Thruster motors, pan-tilt drives and claw drives are not designed | No working recovery or grip |
+| Compensator, foam grade and fasteners are not specified for 200 m | Possible crushing, loss of buoyancy or corrosion |
+| No leak sensors, pressure relief or emergency buoyancy release | A leak could go unnoticed and lose the robot |
+| Loses the pipe at 0.75 m/s cross-current in simulation | Comes off in a strong current |
+
+Only the hull tubes and end caps have first-pass strength checks, and those ignore the holes and grooves.
+
 ## Design choices driven by the water
 
 | Problem | Choice |

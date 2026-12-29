@@ -35,7 +35,7 @@ Krabby is a student concept for inspecting subsea pipelines, pitched as BRAC (Bi
 
 **[Read the mechanical design](docs/DESIGN.md):** sealing, buoyancy, mass budget, pressure hull checks and actuator sizing. CAD: [STEP files](cad/step/).
 
-The deck's cost, energy, speed, weight and revenue figures are predictions for a concept. This design comes out at 48.5 kg against the deck's 20-25 kg. Nothing has been built or sea-trialled.
+The deck's cost, energy, speed, weight and revenue figures are predictions for a concept. This design comes out at 48.5 kg against the deck's 20-25 kg. Nothing has been built or sea-trialled. **It would not survive underwater as modelled**; see the [known gaps](docs/DESIGN.md#would-it-survive-underwater).
 
 ## Simulation
 
