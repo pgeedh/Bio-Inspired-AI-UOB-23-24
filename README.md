@@ -16,29 +16,37 @@
 
 Krabby is a student concept for inspecting subsea pipelines, pitched as BRAC (Biomimetic Remote Aquatic Company) Robotics. It borrows the crab's low, wide stance to stay on a pipe in a current.
 
-[Pitch deck](Investor%20Pitch%20Deck/Brac-%20pitch.pdf) · [Presentation video](https://youtu.be/HNwetTt7qYg) · [Simulation code](sim/krabby.py)
+[Pitch deck](Investor%20Pitch%20Deck/Brac-%20pitch.pdf) · [Presentation video](https://youtu.be/HNwetTt7qYg) · [Mechanical design](docs/DESIGN.md) · [Simulation code](sim/krabby.py)
 
 ## Design
 
-| Part | Idea from the deck |
-| --- | --- |
-| Six walking legs | Crab-like stance that straddles the pipe |
-| Two claws | Gripping and handling on cylindrical surfaces |
-| Two pan-tilt thrusters | Recovery and stability in currents |
-| Sensors | Depth camera, ultrasonic wall thickness, acoustic emission, cathodic protection and electrochemical probes |
-| Software | Deep-learning detection of corrosion from inspection data |
+![Krabby, studio render](media/krabby_studio.png)
 
-The deck's cost, energy, speed and revenue figures are predictions for a concept. Nothing has been built or sea-trialled.
+| Part | Design |
+| --- | --- |
+| Carapace | Free-flooding crab shell over syntactic buoyancy foam |
+| Six legs | Three sealed, oil-compensated joints each |
+| Pincers and eyes | Ridged claws and stereo cameras on stalks |
+| Hulls | Two aluminium pressure cylinders with double O-ring end caps |
+| Thrusters | Two pan-tilt units for station-keeping and recovery |
+| Pipe sensors | Ultrasonic wall thickness, cathodic protection probe, camera and lights |
+
+![Exploded view](media/exploded.png)
+
+**[Read the mechanical design](docs/DESIGN.md):** sealing, buoyancy, mass budget, pressure hull checks and actuator sizing. CAD: [STEP files](cad/step/).
+
+The deck's cost, energy, speed, weight and revenue figures are predictions for a concept. This design comes out at 48.5 kg against the deck's 20-25 kg. Nothing has been built or sea-trialled.
 
 ## Simulation
 
-![Krabby on a corroded pipeline](media/krabby.png)
+![Krabby on a subsea pipeline](media/krabby.png)
 
-A MuJoCo model built in 2026 from the CAD views in the deck; it is not the original CAD or coursework code. The alternating tripod gait is physics-simulated with contacts and friction. Gravity is reduced to stand in for buoyancy, and a gentle force on the body stands in for thruster station-keeping. Water currents and hydrodynamics are not modelled, and the underwater look is added after rendering.
+Built in 2026 from the deck's concept; it is not the original CAD or coursework code. MuJoCo simulates gravity, buoyancy at each body's centre, approximate water drag, friction and a cross-current. With thrusters the robot holds a 0.5 m/s cross-current and comes off at 0.75 m/s; without them it holds only in still water. The drag model is not CFD, and the underwater look is added after rendering.
 
 ```bash
-pip install mujoco numpy pillow
-python sim/krabby.py
+pip install -r requirements.txt
+python cad/krabby_cad.py   # STEP files
+python sim/krabby.py       # simulation and renders
 ```
 
 ## Nord Stream and the protection of subsea pipelines
@@ -94,6 +102,38 @@ Check the current edition and national adoption before relying on any of these.
 
 A robot like this would need evidence that its sensors meet the accuracy an operator's integrity plan requires, safe contact with coatings and anodes, navigation and communication without a tether, reliable recovery, and secure handling of its data.
 
+## Future scope: a Krabby swarm
+
+The deck proposes several units per pipeline. None of the following is implemented yet.
+
+| Task | Candidate approach | Why it suits the sea |
+| --- | --- | --- |
+| Split the pipeline | 1D coverage control (Voronoi partitions) | Each robot only needs its neighbours' positions |
+| Assign inspections | Market auctions or CBBA (consensus-based bundle algorithm) | Decentralised and tolerant of a changing team |
+| Agree on state | Event-triggered consensus | Sends messages only when something changes |
+| Move data ashore | Delay-tolerant relay: store, carry and forward | Acoustic links are slow, lossy and intermittent |
+| Confirm a defect | A second robot re-inspects with another sensor | Cuts false alarms |
+| Survive a failure | Neighbours re-partition after missed heartbeats | No single point of failure |
+
+```mermaid
+flowchart LR
+    A[Partition pipeline] --> B[Inspect own segment]
+    B --> C{Anomaly?}
+    C -- yes --> D[Auction a second look]
+    D --> E[Fuse both readings]
+    C -- no --> F[Share progress when in range]
+    E --> F
+    F --> G{Robot missing?}
+    G -- yes --> A
+    G -- no --> B
+```
+
+Flocking rules such as Reynolds' boids are a poor fit here: the robots are spread along a line, far apart, and cannot exchange positions often.
+
+A first milestone would be a 2D pipeline simulator comparing fixed segments with auction-based allocation, measuring coverage time, messages sent and recovery after a robot is lost.
+
+Further reading: Cortés et al., *Coverage control for mobile sensing networks* (2004); Choi, Brunet and How, *Consensus-based decentralized auctions for robust task allocation* (2009); Olfati-Saber, Fax and Murray, *Consensus and cooperation in networked multi-agent systems* (2007).
+
 ## Original presentation slides
 
 <img width="49%" alt="Screenshot 2024-06-25 at 7 33 44 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/4a92fcc9-e7e7-4e82-bd92-003bb38dc1d4">
@@ -116,7 +156,7 @@ This repository is for learning and reference. Do not submit any of it as your o
 
 ## Tags
 
-`university-of-bristol` `bio-inspired-robotics` `biomimetics` `artificial-intelligence` `mujoco` `hexapod` `legged-robots` `underwater-robotics` `pipeline-inspection` `nord-stream`
+`university-of-bristol` `bio-inspired-robotics` `biomimetics` `artificial-intelligence` `mujoco` `hexapod` `swarm-robotics` `legged-robots` `underwater-robotics` `pipeline-inspection` `nord-stream`
 
 ## Licence
 

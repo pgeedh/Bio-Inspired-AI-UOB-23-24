@@ -1,34 +1,53 @@
-"""Krabby: a crab-inspired hexapod walking a subsea pipeline in MuJoCo.
+"""Krabby on a subsea pipeline: MuJoCo simulation and renders built from the CAD parts.
 
-An illustrative model built from the CAD views in the pitch deck, not the original CAD.
-The walk is physics-simulated (contacts, friction, position servos); the water look
-is added after rendering. Gravity is reduced to stand in for buoyancy.
+Physics: real gravity, buoyancy at each body's centre of buoyancy, approximate water
+drag (MuJoCo inertia-box model), a cross-current, wet-rubber foot friction and limited
+thruster station-keeping. It is not CFD; added mass, waves and soft seabed are ignored.
 
-    pip install mujoco numpy pillow
-    python sim/krabby.py            # writes media/krabby.png and media/krabby.gif
+    pip install cadquery "mujoco==3.3.7" numpy pillow
+    python sim/krabby.py          # writes media/ and docs/results.json
 """
+import json
+import sys
 import tempfile
 from pathlib import Path
 
 import mujoco
 import numpy as np
-from PIL import Image, ImageFilter
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-OUT = Path(__file__).resolve().parent.parent / "media"
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "cad"))
+import krabby_cad as cad  # noqa: E402
+
+OUT, DOCS = ROOT / "media", ROOT / "docs"
 TMP = Path(tempfile.mkdtemp())
 RNG = np.random.default_rng(7)
 
-PIPE_R = 0.46
-FOOT_R = 0.024
-HIP_X, HIP_Y = (0.19, 0.0, -0.19), 0.15
-FOOT_Y = 0.28
-L0, L1, L2 = 0.055, 0.17, 0.30
+RHO, G = 1025.0, 9.81
+PIPE_R = 0.60                 # large concrete-coated trunkline
+FRICTION = 0.6                # wet rubber on coating
+CURRENT = 0.25                # m/s across the pipe
+THRUST_MAX = 80.0             # N, two small thrusters vectored by their pan-tilt mounts
+FOOT_R = 0.022
+HIP_X = tuple(x / 1000 for x in cad.HIP_X)
+HIP_Y = cad.HIP_Y / 1000
+L0, L1, L2 = cad.COXA / 1000, cad.FEMUR / 1000, cad.TIBIA / 1000
+FOOT_Y = 0.32
 FOOT_Z = np.sqrt((PIPE_R + FOOT_R) ** 2 - FOOT_Y ** 2)
 HIP_Z = FOOT_Z + 0.33
-STRIDE, LIFT, PERIOD, DUTY = 0.13, 0.075, 1.1, 0.6
+STRIDE, LIFT, PERIOD, DUTY = 0.12, 0.07, 1.4, 0.62
 LEGS = [(f"{'L' if s > 0 else 'R'}{i}", x, s, (i + (s < 0)) % 2)
         for s in (1, -1) for i, x in enumerate(HIP_X)]
+PARTS = cad.parts()
 
+MATERIALS = {
+    "shell": ("0.80 0.17 0.07 1", 0.55, 0.55, 0), "shell_dark": ("0.48 0.07 0.04 1", 0.5, 0.5, 0),
+    "anodised": ("0.20 0.22 0.25 1", 0.8, 0.6, 0), "steel": ("0.52 0.54 0.57 1", 0.9, 0.7, 0),
+    "black": ("0.055 0.055 0.065 1", 0.35, 0.3, 0), "rubber": ("0.04 0.04 0.045 1", 0.15, 0.1, 0),
+    "ivory": ("0.86 0.82 0.70 1", 0.45, 0.4, 0), "glass": ("0.10 0.45 0.62 1", 1.0, 0.95, 0.4),
+    "lamp": ("0.82 0.97 1 1", 0.3, 0.3, 1.0), "board": ("0.08 0.42 0.34 1", 0.3, 0.3, 0.2),
+}
 
 # ---------------------------------------------------------------- assets
 def noise(n, octaves=6):
@@ -69,123 +88,74 @@ def pipe_mesh(length=14.0, seg=96, rings=2):
     (TMP / "pipe.obj").write_text("\n".join(lines))
 
 
-def prism(name, outline, z0, z1, bevel=0.012):
-    """Convex bevelled slab from a 2D outline."""
-    pts = np.array(outline, float)
-    c = pts.mean(0)
-    verts = []
-    for z, inset in ((z0, bevel), (z0 + bevel, 0), (z1 - bevel, 0), (z1, bevel)):
-        for p in pts:
-            d = p - c
-            q = p - d / np.linalg.norm(d) * inset
-            verts += [q[0], q[1], z]
-    return f'<mesh name="{name}" vertex="{" ".join(f"{v:.4f}" for v in verts)}"/>'
+# ---------------------------------------------------------------- model from CAD
+def export_meshes():
+    for p in PARTS:
+        shapes = p.shape.vals()
+        shape = shapes[0] if len(shapes) == 1 else cad.cq.Compound.makeCompound(shapes)
+        shape.exportStl(str(TMP / f"{p.name}.stl"), tolerance=0.25, angularTolerance=0.12, relative=False)
 
 
-# ---------------------------------------------------------------- model
+def centroid(p):
+    solids = p.shape.solids().vals()
+    c = sum((np.array(s.Center().toTuple()) * s.Volume() for s in solids), np.zeros(3))
+    return c / sum(s.Volume() for s in solids) / 1000
+
+
+def buoyancy_table():
+    """Displaced volume (m^3) and centre of buoyancy, per body type, in body coordinates."""
+    out = {}
+    for body in ("torso", "coxa", "femur", "tibia"):
+        ps = [p for p in PARTS if p.body == body]
+        v = sum(p.litres for p in ps) / 1000
+        out[body] = (v, sum(centroid(p) * p.litres / 1000 for p in ps) / v)
+    return out
+
+
+def geoms(body):
+    return "".join(f'<geom class="vis" type="mesh" mesh="{p.name}" material="{p.finish}" mass="{p.kg:.4f}"/>'
+                   for p in PARTS if p.body == body)
+
+
+def assets():
+    mats = "".join(f'<material name="{n}" rgba="{c}" specular="{s}" shininess="{h}" emission="{e}"/>'
+                   for n, (c, s, h, e) in MATERIALS.items())
+    meshes = "".join(f'<mesh name="{p.name}" file="{TMP}/{p.name}.stl" scale="0.001 0.001 0.001"/>' for p in PARTS)
+    return mats + meshes
+
+
 def leg_xml(name, x, side):
-    yaw = 0 if side > 0 else 180
     return f"""
-    <body name="{name}_coxa" pos="{x} {side * HIP_Y} 0" euler="0 0 {yaw}">
-      <joint name="{name}_yaw" axis="0 0 1" range="-60 60"/>
-      <geom class="metal" type="box" pos="0 {L0 / 2} 0" size="0.03 {L0 / 2} 0.028" mass="0.25"/>
-      <geom class="vis" material="steel" type="cylinder" size="0.022 0.045"/>
-      <body pos="0 {L0} 0">
-        <joint name="{name}_hip" axis="1 0 0" range="-100 120"/>
-        <geom class="metal" type="capsule" fromto="0 0 0.022 0 {L1} 0.022" size="0.011" mass="0.2"/>
-        <geom class="metal" type="capsule" fromto="0 0 -0.022 0 {L1} -0.022" size="0.011" mass="0.2"/>
-        <geom class="vis" material="steel" type="cylinder" zaxis="1 0 0" size="0.028 0.034"/>
-        <body pos="0 {L1} 0">
-          <joint name="{name}_knee" axis="1 0 0" range="-160 10"/>
-          <geom class="vis" material="steel" type="cylinder" zaxis="1 0 0" size="0.027 0.038"/>
-          <geom class="vis" material="shell" type="mesh" mesh="shin" mass="0"/>
-          <geom class="vis" material="shell_dark" type="ellipsoid" pos="0 0.07 0" size="0.02 0.075 0.03"/>
-          <geom class="hit" type="capsule" fromto="0 0 0 0 {L2 - 0.03} 0" size="0.016" mass="0.45"/>
-          <geom class="vis" material="rubber" type="capsule" fromto="0 {L2 - 0.07} 0 0 {L2} 0" size="0.017"/>
+    <body name="{name}_coxa" pos="{x} {side * HIP_Y} 0" euler="0 0 {0 if side > 0 else 180}">
+      <joint name="{name}_yaw" axis="0 0 1" range="-60 60"/>{geoms("coxa")}
+      <body name="{name}_femur" pos="0 {L0} 0">
+        <joint name="{name}_hip" axis="1 0 0" range="-100 120"/>{geoms("femur")}
+        <body name="{name}_tibia" pos="0 {L1} 0">
+          <joint name="{name}_knee" axis="1 0 0" range="-160 10"/>{geoms("tibia")}
           <geom name="{name}_foot" class="foot" pos="0 {L2} 0" size="{FOOT_R}"/>
         </body>
       </body>
     </body>"""
 
 
-def claw_xml(side):
-    y = side * 0.105
-    return f"""
-    <body pos="0.29 {y} -0.015" euler="0 8 {side * 17}">
-      <geom class="vis" material="steel" type="capsule" fromto="-0.02 0 0 0.09 0 0" size="0.022"/>
-      <geom class="vis" material="shell" type="mesh" mesh="claw" pos="0.09 0 0"/>
-      <geom class="vis" material="ivory" type="capsule" fromto="0.285 {0.022} 0 0.35 {0.018} 0" size="0.011"/>
-      <geom class="vis" material="ivory" type="capsule" fromto="0.35 {0.018} 0 0.372 0.004 0" size="0.009"/>
-      <geom class="vis" material="ivory" type="capsule" fromto="0.285 {-0.022} 0 0.35 {-0.018} 0" size="0.011"/>
-      <geom class="vis" material="ivory" type="capsule" fromto="0.35 {-0.018} 0 0.372 -0.004 0" size="0.009"/>
-    </body>"""
-
-
-def thruster_xml(y):
-    ring = "".join(
-        f'<geom class="vis" material="steel" type="capsule" size="0.011" fromto="0 {0.062 * np.cos(a):.4f} '
-        f'{0.062 * np.sin(a):.4f} 0 {0.062 * np.cos(a + np.pi / 9):.4f} {0.062 * np.sin(a + np.pi / 9):.4f}"/>'
-        for a in np.arange(18) * np.pi / 9)
-    spokes = "".join(
-        f'<geom class="vis" material="rubber" type="box" size="0.004 0.027 0.012" '
-        f'pos="0 {0.03 * np.cos(a):.4f} {0.03 * np.sin(a):.4f}" euler="{np.degrees(a):.1f} 25 0"/>'
-        for a in np.arange(5) * 2 * np.pi / 5)
-    return f"""
-    <body pos="-0.345 {y} 0.075">
-      {ring}{spokes}
-      <geom class="vis" material="steel" type="ellipsoid" size="0.035 0.017 0.017"/>
-      <geom class="vis" material="steel" type="box" pos="0.03 0 -0.072" size="0.035 0.018 0.014"/>
-    </body>"""
-
-
-def scene_xml():
-    save_texture("rust", (66, 76, 80), (156, 78, 34), np.clip((0.55 * noise(1024) + 0.45 * noise(1024, 9) - 0.56) * 9, 0, 1), 0.55)
+def scene_xml(current=CURRENT):
+    save_texture("concrete", (96, 104, 104), (150, 88, 42),
+                 np.clip((0.55 * noise(1024) + 0.45 * noise(1024, 9) - 0.57) * 8, 0, 1), 0.55)
     save_texture("sand", (92, 96, 84), (54, 60, 58), noise(1024), 0.4)
     pipe_mesh()
-    body = [(0.27, 0.09), (0.21, 0.165), (0.08, 0.15), (-0.02, 0.175), (-0.17, 0.155), (-0.27, 0.10),
-            (-0.27, -0.10), (-0.17, -0.155), (-0.02, -0.175), (0.08, -0.15), (0.21, -0.165), (0.27, -0.09)]
-    scale = lambda s: [(x * s, y * s) for x, y in body]
-    shin = [(-0.040, 0.01), (-0.044, 0.13), (-0.022, 0.235), (0.020, 0.235), (0.040, 0.12), (0.036, 0.01)]
-    claw = [(0.0, -0.03), (0.0, 0.03), (0.07, 0.058), (0.16, 0.05), (0.2, 0.032), (0.2, -0.032),
-            (0.16, -0.05), (0.07, -0.058)]
-    meshes = "".join([
-        prism("lower", scale(0.96), -0.06, -0.025), prism("mid", scale(0.80), -0.03, 0.03),
-        prism("top", scale(1.0), 0.028, 0.066),
-        prism("deck", [(0.17, 0.095), (-0.17, 0.095), (-0.17, -0.095), (0.17, -0.095)], 0.064, 0.09),
-        prism("glass", [(0.145, 0.072), (-0.145, 0.072), (-0.145, -0.072), (0.145, -0.072)], 0.088, 0.128, 0.022),
-        prism("claw", claw, -0.038, 0.038, 0.014),
-        # shin outline lies in the y-z plane: swap axes
-        prism("shin", [(y, z) for z, y in shin], -0.013, 0.013, 0.006).replace('name="shin"', 'name="shin_flat"')])
-    v = np.array(meshes.split('name="shin_flat" vertex="')[1].split('"')[0].split(), float).reshape(-1, 3)
-    meshes = meshes.split('<mesh name="shin_flat"')[0] + \
-        f'<mesh name="shin" vertex="{" ".join(f"{a:.4f}" for p in v[:, [1, 0, 2]] for a in p)}"/>'
-
-    screws = "".join(f'<geom class="vis" material="steel" type="cylinder" size="0.008 0.004" pos="{x} {y} 0.068"/>'
-                     for x in (-0.21, -0.07, 0.07, 0.21) for y in (-0.128, 0.128))
-    boards = "".join(f'<geom class="vis" material="board" type="box" pos="{x} {y} 0.129" size="{a} {b} 0.002"/>'
-                     for x, y, a, b in ((0.06, 0.02, 0.05, 0.03), (-0.06, -0.02, 0.065, 0.02), (-0.08, 0.035, 0.025, 0.015)))
-    flanges = ""
-    for x in (-2.9, 4.4):
-        flanges += "".join(f'<geom class="vis" material="flange" type="cylinder" zaxis="1 0 0" '
-                           f'pos="{x + d} 0 0" size="{PIPE_R + 0.055} 0.035"/>' for d in (-0.045, 0.045))
-        flanges += "".join(f'<geom class="vis" material="steel" type="cylinder" zaxis="1 0 0" size="0.017 0.11" '
-                           f'pos="{x} {(PIPE_R + 0.03) * np.sin(a):.3f} {(PIPE_R + 0.03) * np.cos(a):.3f}"/>'
-                           for a in np.arange(16) * np.pi / 8)
-    flanges += "".join(f'<geom class="vis" material="weld" type="cylinder" zaxis="1 0 0" pos="{x} 0 0" '
-                       f'size="{PIPE_R + 0.004} 0.012"/>' for x in (-1.45, 0.72))
+    collars = "".join(f'<geom class="vis" material="weld" type="cylinder" zaxis="1 0 0" pos="{x} 0 0" '
+                      f'size="{PIPE_R + 0.006} 0.05"/>' for x in (-4.4, -1.75, 0.95, 3.7))
     rocks = ""
-    for _ in range(170):
-        x, y = RNG.uniform(-6, 6), RNG.uniform(-5, 5)
+    for _ in range(220):
+        x, y = RNG.uniform(-7, 7), RNG.uniform(-6, 6)
         if abs(y) < PIPE_R + 0.15:
             continue
-        s = RNG.uniform(0.025, 0.11) * np.array([1, RNG.uniform(0.6, 1), RNG.uniform(0.35, 0.7)])
-        rocks += (f'<geom class="vis" material="rock" type="ellipsoid" pos="{x:.2f} {y:.2f} -0.66" '
+        s = RNG.uniform(0.025, 0.12) * np.array([1, RNG.uniform(0.6, 1), RNG.uniform(0.35, 0.7)])
+        rocks += (f'<geom class="vis" material="rock" type="ellipsoid" pos="{x:.2f} {y:.2f} -0.78" '
                   f'size="{s[0]:.3f} {s[1]:.3f} {s[2]:.3f}" euler="0 0 {RNG.uniform(0, 180):.0f}"/>')
-    supports = "".join(f'<geom class="vis" material="concrete" type="box" pos="{x} 0 -0.55" size="0.14 0.56 0.13"/>'
-                       for x in (-2.3, 1.65))
-
     return f"""<mujoco model="krabby">
-  <option timestep="0.002" gravity="0 0 -3.2" integrator="implicitfast" cone="elliptic" impratio="5"/>
+  <option timestep="0.002" gravity="0 0 -{G}" integrator="implicitfast" cone="elliptic" impratio="10"
+          density="{RHO}" viscosity="0.00109" wind="0 {current} 0"/>
   <compiler angle="degree"/>
   <visual>
     <global offwidth="3840" offheight="2160" fovy="34"/>
@@ -195,60 +165,36 @@ def scene_xml():
   </visual>
   <statistic extent="4" center="0 0 0"/>
   <default>
-    <joint damping="1.5" armature="0.02"/>
-    <position kp="220" kv="9" forcerange="-60 60"/>
+    <joint damping="2.0" armature="0.03"/>
+    <position kp="260" kv="12" forcerange="-60 60"/>
     <default class="vis"><geom contype="0" conaffinity="0" group="1" mass="0"/></default>
-    <default class="metal"><geom contype="0" conaffinity="0" material="steel"/></default>
-    <default class="hit"><geom contype="0" conaffinity="1" group="3"/></default>
-    <default class="foot"><geom type="sphere" condim="4" friction="2.2 0.05 0.001" material="rubber" mass="0.08" contype="0" conaffinity="1"/></default>
+    <default class="foot"><geom type="sphere" condim="4" friction="{FRICTION} 0.02 0.001" material="rubber" mass="0.02" contype="0" conaffinity="1" group="1"/></default>
   </default>
   <asset>
-    <texture name="rust" type="2d" file="{TMP}/rust.png"/>
+    <texture name="concrete" type="2d" file="{TMP}/concrete.png"/>
     <texture name="sand" type="2d" file="{TMP}/sand.png"/>
-    <material name="pipe" texture="rust" specular="0.35" shininess="0.3"/>
+    <material name="pipe" texture="concrete" specular="0.2" shininess="0.2"/>
     <material name="sand" texture="sand" texrepeat="9 9" specular="0.02"/>
-    <material name="shell" rgba="0.70 0.13 0.09 1" specular="0.55" shininess="0.55"/>
-    <material name="shell_dark" rgba="0.46 0.07 0.06 1" specular="0.5" shininess="0.5"/>
-    <material name="steel" rgba="0.42 0.44 0.46 1" specular="0.9" shininess="0.7"/>
-    <material name="rubber" rgba="0.05 0.05 0.06 1" specular="0.2"/>
-    <material name="ivory" rgba="0.86 0.84 0.76 1" specular="0.4"/>
-    <material name="glass" rgba="0.10 0.36 0.48 1" specular="1" shininess="0.95" emission="0.35"/>
-    <material name="board" rgba="0.08 0.42 0.34 1" emission="0.25"/>
-    <material name="lamp" rgba="0.82 0.97 1 1" emission="1"/>
-    <material name="flange" rgba="0.30 0.33 0.34 1" specular="0.5"/>
-    <material name="weld" rgba="0.24 0.25 0.26 1"/>
+    <material name="weld" rgba="0.24 0.26 0.27 1"/>
     <material name="rock" rgba="0.24 0.27 0.26 1" specular="0.02"/>
-    <material name="concrete" rgba="0.34 0.36 0.35 1" specular="0.02"/>
     <mesh name="pipe" file="{TMP}/pipe.obj" inertia="shell"/>
-    {meshes}
+    {assets()}
   </asset>
   <worldbody>
-    <light directional="true" pos="1 -1 4" dir="-0.25 0.45 -1" diffuse="0.95 1.0 1.0" specular="0.5 0.6 0.65" castshadow="true"/>
-    <light directional="true" pos="-3 2 2" dir="0.7 -0.5 -0.4" diffuse="0.10 0.24 0.36" specular="0.1 0.2 0.3" castshadow="false"/>
-    <geom name="seabed" type="plane" size="14 14 0.1" pos="0 0 -0.68" material="sand" contype="0" conaffinity="0"/>
-    <geom type="cylinder" zaxis="1 0 0" size="{PIPE_R} 7" contype="1" conaffinity="0" group="3" friction="1.6 0.05 0.001"/>
+    <light directional="true" pos="1 -1 4" dir="-0.25 0.45 -1" diffuse="0.95 1.0 1.0" specular="0.5 0.6 0.65"/>
+    <light directional="true" pos="-3 2 2" dir="0.7 -0.5 -0.4" diffuse="0.12 0.26 0.38" castshadow="false"/>
+    <geom type="plane" size="14 14 0.1" pos="0 0 -0.80" material="sand" contype="0" conaffinity="0"/>
+    <geom type="cylinder" zaxis="1 0 0" size="{PIPE_R} 7" contype="1" conaffinity="0" group="3" friction="{FRICTION} 0.02 0.001"/>
     <geom class="vis" type="mesh" mesh="pipe" material="pipe"/>
-    {flanges}{supports}{rocks}
+    {collars}{rocks}
     <body name="torso" pos="0 0 {HIP_Z}">
-      <freejoint/>
-      <inertial pos="0 0 0" mass="14" diaginertia="0.22 0.38 0.52"/>
-      <geom class="vis" material="shell" type="mesh" mesh="lower"/>
-      <geom class="vis" material="shell_dark" type="mesh" mesh="mid"/>
-      <geom class="vis" material="shell" type="mesh" mesh="top"/>
-      <geom class="vis" material="shell_dark" type="mesh" mesh="deck"/>
-      {screws}{boards}
-      <geom class="vis" material="glass" type="mesh" mesh="glass"/>
-      <geom class="vis" material="ivory" type="box" pos="0.262 0 -0.004" size="0.022 0.082 0.027"/>
-      <geom class="vis" material="rubber" type="box" pos="0.286 0 -0.004" size="0.003 0.074 0.020"/>
-      <geom class="vis" material="lamp" type="sphere" pos="0.29 0.052 -0.004" size="0.009"/>
-      <geom class="vis" material="lamp" type="sphere" pos="0.29 -0.052 -0.004" size="0.009"/>
-      <light pos="0.32 0 0.02" dir="1 0 -0.55" diffuse="0.6 0.75 0.8" cutoff="38" exponent="12" castshadow="false"/>
-      {claw_xml(1)}{claw_xml(-1)}{thruster_xml(0.078)}{thruster_xml(-0.078)}
+      <freejoint/>{geoms("torso")}
+      <light pos="0.36 0 0.05" dir="1 0 -0.6" diffuse="0.6 0.75 0.8" cutoff="38" exponent="12" castshadow="false"/>
       {"".join(leg_xml(n, x, s) for n, x, s, _ in LEGS)}
     </body>
   </worldbody>
   <actuator>
-    {"".join(f'<position joint="{n}_{j}"/>' for n, *_ in LEGS for j in ("yaw", "hip", "knee"))}
+    {"".join(f'<position name="{n}_{j}" joint="{n}_{j}"/>' for n, *_ in LEGS for j in ("yaw", "hip", "knee"))}
   </actuator>
 </mujoco>"""
 
@@ -350,52 +296,209 @@ class Shot:
         return img.resize(self.size, Image.LANCZOS)
 
 
+# ---------------------------------------------------------------- hydrostatics and runs
+class Robot:
+    def __init__(self, current=CURRENT, thrusters=True):
+        self.model = mujoco.MjModel.from_xml_string(scene_xml(current))
+        self.data = mujoco.MjData(self.model)
+        self.thrusters = thrusters
+        self.torso = self.model.body("torso").id
+        table = buoyancy_table()
+        self.floats = [(self.torso, *table["torso"])]
+        for name, *_ in LEGS:
+            self.floats += [(self.model.body(f"{name}_{k}").id, *table[k]) for k in ("coxa", "femur", "tibia")]
+        q0 = targets(0)
+        for (name, *_), q in zip(LEGS, q0.reshape(6, 3)):
+            for joint, value in zip(("yaw", "hip", "knee"), q):
+                self.data.qpos[self.model.joint(f"{name}_{joint}").qposadr[0]] = value
+        self.data.ctrl[:] = q0
+        mujoco.mj_forward(self.model, self.data)
+
+    def step(self):
+        m, d = self.model, self.data
+        d.ctrl[:] = targets(d.time)
+        d.xfrc_applied[:] = 0
+        for body, volume, cob in self.floats:
+            lift = np.array([0, 0, RHO * G * volume])
+            arm = d.xpos[body] + d.xmat[body].reshape(3, 3) @ cob - d.xipos[body]
+            d.xfrc_applied[body, :3] += lift
+            d.xfrc_applied[body, 3:] += np.cross(arm, lift)
+        if self.thrusters:
+            station_keep(d, self.torso)
+        mujoco.mj_step(m, d)
+
+    def ok(self):
+        d = self.data
+        return abs(d.xpos[self.torso][1]) < 0.12 and d.xmat[self.torso][8] > 0.85 \
+            and d.xpos[self.torso][2] > HIP_Z - 0.12
+
+
 def station_keep(data, torso):
-    """Gentle thruster correction, as in the design: hold the pipe's centreline and stay level."""
-    up = data.xmat[torso].reshape(3, 3)[:, 2]
-    head = data.xmat[torso].reshape(3, 3)[:, 0]
-    y, vy = data.xpos[torso][1], data.qvel[1]
-    wx, wy, wz = data.xmat[torso].reshape(3, 3) @ data.qvel[3:6]
-    data.xfrc_applied[torso, 1] = -90 * y - 30 * vy
-    data.xfrc_applied[torso, 3:] = (25 * up[1] - 4 * wx, -25 * up[0] - 4 * wy, -18 * head[1] - 4 * wz)
+    """Thrusters hold the pipe centreline and damp roll and yaw, within their limit."""
+    R = data.xmat[torso].reshape(3, 3)
+    wx, wy, wz = R @ data.qvel[3:6]
+    fy = np.clip(-1200 * data.xpos[torso][1] - 250 * data.qvel[1], -THRUST_MAX, THRUST_MAX)
+    data.xfrc_applied[torso, 1] += fy
+    data.xfrc_applied[torso, 3:] += np.clip([30 * R[1, 2] - 6 * wx, -30 * R[0, 2] - 6 * wy,
+                                             -25 * R[1, 0] - 8 * wz], -15, 15)
 
 
-def main():
-    OUT.mkdir(exist_ok=True)
-    model = mujoco.MjModel.from_xml_string(scene_xml())
-    data = mujoco.MjData(model)
-    for (name, *_), q in zip(LEGS, targets(0).reshape(6, 3)):
-        for joint, value in zip(("yaw", "hip", "knee"), q):
-            data.qpos[model.joint(f"{name}_{joint}").qposadr[0]] = value
-    data.ctrl[:] = targets(0)
-    torso = model.body("torso").id
+def trial(current, thrusters, seconds=8.0):
+    """Walk in a cross-current; report distance, stability and peak joint torques."""
+    r = Robot(current, thrusters)
+    peak = np.zeros(3)
+    x0, drift, held = r.data.xpos[r.torso][0], 0.0, True
+    while r.data.time < seconds and held:
+        r.step()
+        if r.data.time > 1.0:
+            peak = np.maximum(peak, np.abs(r.data.actuator_force).reshape(6, 3).max(0))
+        drift = max(drift, abs(r.data.xpos[r.torso][1]))
+        held = r.ok()
+    return dict(current=current, thrusters=thrusters, held=bool(held), seconds=round(r.data.time, 2),
+                distance=round(float(r.data.xpos[r.torso][0] - x0), 2), drift_mm=round(1000 * float(drift)),
+                peak_torque=dict(zip(("yaw", "hip", "knee"), peak.round(1).tolist())))
 
-    gif_shot = Shot(model, 720, 405)
-    frames, start, fps = [], 2.1, 12
-    n_frames = int(round(3 * PERIOD * fps))
-    times = start + np.arange(n_frames) / fps
-    log, i = [], 0
-    while i < n_frames:
-        data.ctrl[:] = targets(data.time)
-        station_keep(data, torso)
-        mujoco.mj_step(model, data)
-        if data.time >= times[i]:
-            p = data.xpos[torso].copy()
-            log.append((p, data.xmat[torso][8]))
-            look = np.array([p[0] + 0.02, 0, 0.45])
-            frames.append(gif_shot(data, look, 2.55, 128, -23, data.time))
-            if i == n_frames // 2:
-                still = Shot(model, 1920, 1080)
-                still(data, [p[0] + 0.02, 0, 0.52], 2.3, 134, -23, data.time).save(OUT / "krabby.png", optimize=True)
+
+def properties():
+    r = Robot()
+    m, d = r.model, r.data
+    ids = [b for b, *_ in r.floats]
+    mass = float(sum(m.body_mass[b] for b in ids))
+    com = sum(m.body_mass[b] * d.xipos[b] for b in ids) / mass
+    volume = sum(v for _, v, _ in r.floats)
+    cob = sum(v * (d.xpos[b] + d.xmat[b].reshape(3, 3) @ c) for b, v, c in r.floats) / volume
+    return dict(mass_kg=round(mass, 1), displaced_l=round(1000 * volume, 1),
+                submerged_kg=round(mass - RHO * volume, 1), submerged_n=round((mass - RHO * volume) * G),
+                bg_mm=round(1000 * float(cob[2] - com[2])), cob_minus_com_x_mm=round(1000 * float(cob[0] - com[0])))
+
+
+def film():
+    r = Robot()
+    shot = Shot(r.model, 720, 405)
+    fps, start = 12, 2.4
+    times = start + np.arange(int(round(3 * PERIOD * fps))) / fps
+    frames, i = [], 0
+    while i < len(times):
+        r.step()
+        if r.data.time >= times[i]:
+            p = r.data.xpos[r.torso].copy()
+            frames.append(shot(r.data, [p[0], 0, p[2] - 0.22], 3.0, 130, -22, r.data.time))
+            if i == len(times) // 2:
+                Shot(r.model, 1920, 1080)(r.data, [p[0], 0, p[2] - 0.17], 2.55, 146, -17, r.data.time).save(
+                    OUT / "krabby.png", optimize=True)
             i += 1
-
     palette = frames[len(frames) // 2].quantize(colors=255, method=Image.MEDIANCUT)
     q = [f.quantize(palette=palette, dither=Image.FLOYDSTEINBERG) for f in frames]
     q[0].save(OUT / "krabby.gif", save_all=True, append_images=q[1:], duration=int(1000 / fps), loop=0)
 
-    pos = np.array([p for p, _ in log])
-    print(f"walked {pos[-1, 0] - pos[0, 0]:.2f} m, side drift {np.abs(pos[:, 1]).max():.3f} m, "
-          f"height {pos[:, 2].min():.3f}-{pos[:, 2].max():.3f} m, min upright {min(u for _, u in log):.3f}")
+
+# ---------------------------------------------------------------- studio views
+LABELS = {
+    "carapace": "Free-flooding carapace (GRP/HDPE)", "buoyancy_foam": "Syntactic buoyancy foam",
+    "top_plate": "HDPE frame plate", "battery_hull": "Battery pressure hull",
+    "electronics_hull": "Electronics pressure hull", "battery_cap_front": "End cap, 2 radial O-rings",
+    "oil_compensator": "Oil compensator", "yaw_actuator_L2": "Sealed joint actuator x18",
+    "femur_cover_L2": "Thigh shell", "shin_L2": "HDPE shin blade", "foot_pad_L2": "Ridged rubber foot",
+    "eye_right": "Stereo eye camera", "claw_right_body": "Pincer", "thruster_1_duct": "Pan-tilt thruster",
+    "acoustic_modem": "Acoustic modem", "lifting_eye": "Recovery eye", "ut_probe_array": "Ultrasonic thickness array",
+    "cp_probe": "Cathodic protection probe", "pipe_camera": "Pipe camera", "anode_1": "Zinc anode",
+}
+
+
+def studio(explode):
+    """Render the posed robot on white; returns image and label anchor pixels."""
+    r = Robot(0.0)
+    d = r.data
+    geom, anchors = "", {}
+    frames = [("torso", "", r.torso)] + [(k, f"_{n}", r.model.body(f"{n}_{k}").id)
+                                         for n, *_ in LEGS for k in ("coxa", "femur", "tibia")]
+    for kind, suffix, b in frames:
+        pos, R = d.xpos[b] - np.array([0, 0, HIP_Z]), d.xmat[b].reshape(3, 3)
+        quat = " ".join(f"{v:.6f}" for v in d.xquat[b])
+        for p in PARTS:
+            if p.body != kind:
+                continue
+            off = R @ (np.array(p.explode) / 1000) * explode
+            at = pos + off
+            geom += (f'<geom type="mesh" mesh="{p.name}" material="{p.finish}" quat="{quat}" '
+                     f'pos="{at[0]:.4f} {at[1]:.4f} {at[2]:.4f}"/>')
+            end = np.array([0.11, 0, 0]) if p.name.endswith("_hull") else 0   # clear of the saddle
+            anchors[p.name + suffix] = pos + off + R @ (centroid(p) + end)
+    w, h = (2600, 2100) if explode else (1800, 1200)
+    xml = f"""<mujoco><compiler angle="degree"/><visual><global offwidth="3840" offheight="3600" fovy="24"/>
+      <quality shadowsize="4096" offsamples="8"/><headlight ambient="0.45 0.45 0.47" diffuse="0.25 0.25 0.25" specular="0 0 0"/>
+      </visual><statistic extent="3" center="0 0 0"/><asset>{assets()}</asset><worldbody>
+      <light directional="true" dir="-0.5 0.3 -1" diffuse="0.65 0.65 0.65" specular="0.4 0.4 0.4" castshadow="false"/>
+      <light directional="true" dir="0.6 -0.6 -0.3" diffuse="0.25 0.25 0.28" castshadow="false"/>{geom}</worldbody></mujoco>"""
+    model = mujoco.MjModel.from_xml_string(xml)
+    data = mujoco.MjData(model)
+    mujoco.mj_forward(model, data)
+    ren = mujoco.Renderer(model, h, w)
+    cam = mujoco.MjvCamera()
+    cam.lookat[:] = (0.02, 0, 0.03 if explode else -0.07)
+    cam.distance, cam.azimuth, cam.elevation = (4.9, 140, -16) if explode else (3.1, 148, -24)
+    ren.update_scene(data, cam)
+    rgb = ren.render().copy()
+    eyes = ren.scene.camera
+    eye_pos = (np.array(eyes[0].pos) + np.array(eyes[1].pos)) / 2
+    fwd, up = np.array(eyes[0].forward), np.array(eyes[0].up)
+    right = np.cross(fwd, up)
+    ren.enable_segmentation_rendering()
+    seg = ren.render()[..., 0].copy()
+    img = np.where((seg < 0)[..., None], 255, rgb).astype(np.uint8)
+    f = h / 2 / np.tan(np.radians(24) / 2)
+
+    def project(point):
+        v = point - eye_pos
+        return np.array([w / 2 + f * (v @ right) / (v @ fwd), h / 2 - f * (v @ up) / (v @ fwd)])
+
+    return Image.fromarray(img), {k: project(v) for k, v in anchors.items()}
+
+
+def exploded_view():
+    img, px = studio(1.0)
+    w, h = img.size
+    canvas = Image.new("RGB", (w + 1100, h), "white")
+    canvas.paste(img, (550, 0))
+    draw = ImageDraw.Draw(canvas)
+    try:
+        font = ImageFont.truetype("/System/Library/Fonts/Helvetica.ttc", 34)
+    except OSError:
+        font = ImageFont.load_default()
+    def anchor(k):
+        if k.endswith("_L2"):      # leg parts: point at whichever leg sits furthest left in view
+            return min((px[f"{k[:-3]}_{n}"] for n, *_ in LEGS), key=lambda p: p[0])
+        return px[k]
+
+    items = sorted(((anchor(k) + (550, 0), text) for k, text in LABELS.items()), key=lambda a: a[0][0])
+    half = len(items) // 2
+    for side, group in (("left", items[:half]), ("right", items[half:])):
+        group.sort(key=lambda a: a[0][1])
+        ys = np.linspace(110, h - 110, len(group))
+        for (point, text), y in zip(group, ys):
+            x = 40 if side == "left" else canvas.width - 40
+            tw = draw.textlength(text, font=font)
+            elbow = x + tw + 16 if side == "left" else x - tw - 16
+            draw.line([(x if side == "left" else x - tw, y + 24), (elbow, y + 24), tuple(point)], fill=(150, 150, 155), width=3)
+            draw.ellipse([point[0] - 7, point[1] - 7, point[0] + 7, point[1] + 7], fill=(176, 28, 46))
+            draw.text((x if side == "left" else x - tw, y - 18), text, fill=(20, 20, 24), font=font)
+    canvas.resize((canvas.width // 2 + 200, int(canvas.height * (canvas.width // 2 + 200) / canvas.width)),
+                  Image.LANCZOS).save(OUT / "exploded.png", optimize=True)
+
+
+def main():
+    OUT.mkdir(exist_ok=True)
+    DOCS.mkdir(exist_ok=True)
+    export_meshes()
+    results = dict(properties=properties(), trials=[trial(c, t) for t in (True, False)
+                                                    for c in (0.0, 0.25, 0.5, 0.75, 1.0)])
+    (DOCS / "results.json").write_text(json.dumps(results, indent=1))
+    print(json.dumps(results["properties"]))
+    for t in results["trials"]:
+        print(t)
+    film()
+    studio(0.0)[0].resize((1200, 800), Image.LANCZOS).save(OUT / "krabby_studio.png", optimize=True)
+    exploded_view()
 
 
 if __name__ == "__main__":
