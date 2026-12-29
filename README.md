@@ -6,8 +6,6 @@
 
 ![MSc Robotics](https://img.shields.io/badge/MSc_Robotics-2023--2024-0A0A0A?style=for-the-badge)
 ![Bio-Inspired Robotics](https://img.shields.io/badge/Bio--Inspired_Robotics-B01C2E?style=for-the-badge)
-![MuJoCo](https://img.shields.io/badge/MuJoCo-Simulation-0072F5?style=for-the-badge)
-![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Subsea Inspection](https://img.shields.io/badge/Subsea_Inspection-0F766E?style=for-the-badge)
 
 **Krabby is a crab-inspired robot that walks subsea pipelines, looking for damage before it becomes a leak.**
@@ -208,7 +206,7 @@ This repository is for learning and reference. Do not submit any of it as your o
 
 ## Tags
 
-`university-of-bristol` `bio-inspired-robotics` `biomimetics` `artificial-intelligence` `mujoco` `hexapod` `swarm-robotics` `legged-robots` `underwater-robotics` `pipeline-inspection` `nord-stream`
+`university-of-bristol` `bio-inspired-robotics` `biomimetics` `artificial-intelligence` `hexapod` `swarm-robotics` `legged-robots` `underwater-robotics` `pipeline-inspection` `nord-stream`
 
 ## Licence
 
