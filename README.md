@@ -10,64 +10,72 @@
 ![Python](https://img.shields.io/badge/Python-3776AB?style=for-the-badge&logo=python&logoColor=white)
 ![Subsea Inspection](https://img.shields.io/badge/Subsea_Inspection-0F766E?style=for-the-badge)
 
+**A six-legged robot that walks subsea pipelines, looking for damage before it becomes a leak.**
+
 <img src="media/krabby.gif" width="100%" alt="Simulated six-legged crab robot walking along a subsea pipeline"/>
+
+[Why it matters](#why-it-matters) · [The design](#the-design) · [Nord Stream](#nord-stream) · [Europe 2030](#europe-2030) · [Simulation](#simulation) · [Swarm](#future-scope-a-krabby-swarm)
+
+[Pitch deck](Investor%20Pitch%20Deck/Brac-%20pitch.pdf) · [Video](https://youtu.be/HNwetTt7qYg) · [Mechanical design](docs/DESIGN.md) · [CAD](cad/step/) · [Code](sim/krabby.py)
 
 </div>
 
-Krabby is a student concept for inspecting subsea pipelines, pitched as BRAC (Biomimetic Remote Aquatic Company) Robotics. It borrows the crab's low, wide stance to stay on a pipe in a current.
+> A student concept from BRAC (Biomimetic Remote Aquatic Company) Robotics, developed further in simulation. Not yet built or sea-trialled.
 
-[Pitch deck](Investor%20Pitch%20Deck/Brac-%20pitch.pdf) · [Presentation video](https://youtu.be/HNwetTt7qYg) · [Mechanical design](docs/DESIGN.md) · [Simulation code](sim/krabby.py)
+## Why it matters
 
-## Design
+Europe's gas pipelines cross busy, rough seas. Much of the damage that threatens them, such as corrosion, lost coating, seabed scour and anchor strikes, starts small. It is found by looking closely and often, which usually means a ship and a remotely operated vehicle. Krabby's idea is a small robot that stays on the pipe and does that looking.
+
+## The design
 
 ![Krabby, studio render](media/krabby_studio.png)
 
-| Part | Design |
-| --- | --- |
-| Carapace | Free-flooding crab shell over syntactic buoyancy foam |
-| Six legs | Three sealed, oil-compensated joints each |
-| Pincers and eyes | Ridged claws and stereo cameras on stalks |
-| Hulls | Two aluminium pressure cylinders with double O-ring end caps |
-| Thrusters | Two pan-tilt units for station-keeping and recovery |
-| Pipe sensors | Ultrasonic wall thickness, cathodic protection probe, camera and lights |
+A crab is low, wide and hard to knock over. Krabby borrows that shape to hold on to a curved pipe in a current.
+
+| From the crab | On Krabby | What it does |
+| --- | --- | --- |
+| Carapace | Free-flooding shell over buoyancy foam | Protects the body and keeps the robot upright in water |
+| Walking legs | Six legs, three joints each | Straddle the pipe and walk in an alternating tripod gait |
+| Claws | Two ridged pincers | Gripping and handling |
+| Eye stalks | Two cameras | See ahead |
+| Swimming legs | Two pan-tilt thrusters | Hold position and help it back onto the pipe |
+| Belly | Ultrasonic array, corrosion protection probe, camera and lights | Check wall thickness, protection and surface condition |
+
+Inside are two pressure cylinders, one for the battery and one for the computer. An acoustic modem handles communication, since radio barely travels through seawater.
 
 ![Exploded view](media/exploded.png)
 
-**[Read the mechanical design](docs/DESIGN.md):** sealing, buoyancy, mass budget, pressure hull checks and actuator sizing. CAD: [STEP files](cad/step/).
+More on buoyancy, sealing, materials and loads: [mechanical design](docs/DESIGN.md).
 
-The deck's cost, energy, speed, weight and revenue figures are predictions for a concept. This design comes out at 48.5 kg against the deck's 20-25 kg. Nothing has been built or sea-trialled. **It would not survive underwater as modelled**; see the [known gaps](docs/DESIGN.md#would-it-survive-underwater).
+## Nord Stream
 
-## Simulation
+On 26 September 2022, explosions ruptured three of the four Nord Stream pipeline strings in the Baltic Sea. Denmark [concluded it was deliberate sabotage](https://www.rte.ie/news/europe/2024/0226/1434437-nord-stream-probe); Sweden [closed its case](https://sakerhetspolisen.se/ovriga-sidor/other-languages/english-engelska/press-room/news/news/2024-02-07-investigation-into-gross-sabotage-has-been-closed.html) for lack of jurisdiction. A [trial of a Ukrainian suspect](https://www.courthousenews.com/nord-stream-sabotage-trial-opens-against-ex-ukrainian-officer) opened in Germany in October 2026. The defendant denies the charges and there is no verdict yet.
 
-![Krabby on a subsea pipeline](media/krabby.png)
+It showed how exposed seabed infrastructure is, and how hard it is to watch. A crawler would not stop an explosion, but a fleet that inspects often could help with:
 
-Built in 2026 from the deck's concept; it is not the original CAD or coursework code. MuJoCo simulates gravity, buoyancy at each body's centre, approximate water drag, friction and a cross-current. With thrusters the robot holds a 0.5 m/s cross-current and comes off at 0.75 m/s; without them it holds only in still water. The drag model is not CFD, and the underwater look is added after rendering.
+| Before | After |
+| --- | --- |
+| Keeping a recent picture of the pipe | Comparing damage against that picture |
+| Spotting new objects or disturbed seabed | Surveying nearby lines quickly |
+| Catching corrosion and leaks early | Checking repairs over time |
 
-```bash
-pip install -r requirements.txt
-python cad/krabby_cad.py   # STEP files
-python sim/krabby.py       # simulation and renders
-```
+Protection against attack also needs vessel surveillance, restricted zones, cooperation between states and repair capacity.
 
-## Nord Stream and the protection of subsea pipelines
+## Europe 2030
 
-*Status as of December 2026.*
+Krabby's part is indirect: it is an inspection tool that could support these goals.
 
-### What happened
+| Goal for 2030 | Where pipeline inspection fits |
+| --- | --- |
+| Cut EU net greenhouse gas emissions by [at least 55%](https://eur-lex.europa.eu/eli/reg/2021/1119/oj) from 1990 levels | Finding leaks early reduces lost gas |
+| Cut global methane emissions 30% from 2020 levels ([Global Methane Pledge](https://www.globalmethanepledge.org/)) | Subsea leak detection and repair |
+| Protect [at least 30% of EU seas](https://environment.ec.europa.eu/strategy/biodiversity-strategy-2030_en) | Fewer spills and less disturbance from support ships |
+| 50 million tonnes a year of CO₂ injection capacity ([Net-Zero Industry Act](https://eur-lex.europa.eu/eli/reg/2024/1735/oj)) | Offshore CO₂ pipelines will need integrity checks |
+| Scale up renewable hydrogen ([REPowerEU](https://energy.ec.europa.eu/topics/eus-energy-system/hydrogen_en)) | New or converted subsea hydrogen lines would need inspection, with sensors qualified for hydrogen service |
 
-On 26 September 2022, explosions in the Baltic Sea ruptured three of the four Nord Stream pipeline strings, with leaks in the Danish and Swedish exclusive economic zones. Sweden [closed its investigation](https://sakerhetspolisen.se/ovriga-sidor/other-languages/english-engelska/press-room/news/news/2024-02-07-investigation-into-gross-sabotage-has-been-closed.html) in February 2024 for lack of jurisdiction. Denmark [concluded it was deliberate sabotage](https://www.rte.ie/news/europe/2024/0226/1434437-nord-stream-probe) but did not bring a case. In Germany, the [trial of a Ukrainian suspect](https://www.courthousenews.com/nord-stream-sabotage-trial-opens-against-ex-ukrainian-officer) opened in Hamburg in October 2026. The defendant denies the charges and there is no verdict yet.
-
-### What it means for inspection
-
-Nord Stream was an attack, not corrosion. An inspection crawler would not have stopped it. What frequent close-range inspection can contribute:
-
-- a recent baseline, so that new objects, disturbance or damage stand out
-- earlier discovery of corrosion, coating damage, free spans, anchor or trawl damage and leaks
-- faster assessment after an incident
-
-Protection against deliberate attack also needs surveillance of vessels and the seabed, restricted zones, coordination between states, spare parts and repair capacity.
-
-### European rules and standards
+<details>
+<summary><b>European rules and standards in detail</b></summary>
+<br/>
 
 **Security and resilience (EU law)**
 
@@ -98,9 +106,29 @@ The EU directives above are not UK law. The [Pipelines Safety Regulations 1996](
 
 Check the current edition and national adoption before relying on any of these.
 
-### Where Krabby would have to prove itself
+</details>
 
-A robot like this would need evidence that its sensors meet the accuracy an operator's integrity plan requires, safe contact with coatings and anodes, navigation and communication without a tether, reliable recovery, and secure handling of its data.
+## Simulation
+
+![Krabby on a subsea pipeline](media/krabby.png)
+
+MuJoCo simulates gravity, buoyancy, approximate water drag, friction and a current across the pipe.
+
+| Result | Value |
+| --- | --- |
+| Mass | 48.5 kg (the deck targeted 20-25 kg) |
+| Weight in seawater | 70 N |
+| Walking speed | about 0.11 m/s (the deck assumed 0.9 m/s) |
+| Cross-current it holds with thrusters | 0.5 m/s; it comes off at 0.75 m/s |
+| Without thrusters | holds only in still water |
+
+```bash
+pip install -r requirements.txt
+python cad/krabby_cad.py   # STEP files
+python sim/krabby.py       # simulation and renders
+```
+
+These are model results, not measurements. The design is not yet watertight or proven: see [known gaps](docs/DESIGN.md#would-it-survive-underwater).
 
 ## Future scope: a Krabby swarm
 
@@ -134,12 +162,18 @@ A first milestone would be a 2D pipeline simulator comparing fixed segments with
 
 Further reading: Cortés et al., *Coverage control for mobile sensing networks* (2004); Choi, Brunet and How, *Consensus-based decentralized auctions for robust task allocation* (2009); Olfati-Saber, Fax and Murray, *Consensus and cooperation in networked multi-agent systems* (2007).
 
-## Original presentation slides
+<details>
+<summary><b>Original presentation slides</b></summary>
+<br/>
 
 <img width="49%" alt="Screenshot 2024-06-25 at 7 33 44 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/4a92fcc9-e7e7-4e82-bd92-003bb38dc1d4">
 <img width="49%" alt="Screenshot 2024-06-25 at 7 33 47 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/3c46a762-4879-47f2-bed3-3a9ed18350a3">
 <img width="49%" alt="Screenshot 2024-06-25 at 7 33 49 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/6f20d7e3-826a-4671-a11c-ed6386cd2c11">
 <img width="49%" alt="Screenshot 2024-06-25 at 7 34 01 PM" src="https://github.com/pgeedh/Bio_Insipired_Artificial-Intellegence/assets/78837732/40257a6a-fb72-4990-bbb6-a72b80be6406">
+
+The deck's cost, energy, speed, weight and revenue figures are predictions.
+
+</details>
 
 ## About me
 
